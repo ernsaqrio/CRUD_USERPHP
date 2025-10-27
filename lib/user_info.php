@@ -1,20 +1,7 @@
 <?php
-$file = __DIR__ . '/../data/users.csv';
+include_once(__DIR__ . '/funciones.php');
 $id = $_GET['id'] ?? null;
-$user = null;
-
-if ($id && ($handle = fopen($file, 'r')) !== false) {
-    $headers = fgetcsv($handle);
-    while (($data = fgetcsv($handle)) !== false) {
-        $u = array_combine($headers, $data);
-        if ($u['id'] == $id) {
-            $user = $u;
-            break;
-        }
-    }
-    fclose($handle);
-}
-
+$user = $id ? buscarUsuarioPorId($id) : null;
 if (!$user) die("Usuario no encontrado.");
 ?>
 <!DOCTYPE html>
