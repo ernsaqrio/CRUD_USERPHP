@@ -1,59 +1,87 @@
 <?php
-include_once(__DIR__ . '/funciones.php');
-
+require_once __DIR__ . '/funciones.php';
 $id = $_GET['id'] ?? null;
-$user = $id ? obtenerUsuarioPorId($id) : null;
+if (!$id) die('ID no especificado.');
 
-if (!$user) die("Usuario no encontrado.");
+$user = obtenerUsuario($id);
+if (!$user) die('Usuario no encontrado.');
 
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $nombre = trim($_POST['nombre']);
-    $email = trim($_POST['email']);
-    $rol = trim($_POST['rol']);
-    $fecha = trim($_POST['fecha_alta']);
-    $avatar = $_FILES['avatar'] ?? null;
+    $nombre = trim($_POST['nombre'] ?? '');
+    $email  = trim($_POST['email'] ?? '');
+    $rol    = trim($_POST['rol'] ?? '');
+    $fecha  = trim($_POST['fecha_alta'] ?? '');
 
-    if (empty($nombre) || empty($email) || empty($rol) || empty($fecha)) {
-        $error = "Todos los campos son obligatorios.";
+    if ($nombre === '' || $email === '' || $rol === '' || $fecha === '') {
+        $error = 'Todos los campos son obligatorios.';
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $error = "Formato de email inválido.";
+        $error = 'Email con formato inválido.';
     } else {
-        actualizarUsuario($id, $nombre, $email, $rol, $fecha, $avatar);
-        header('Location: user_index.php');
-        exit;
+        // Procesar avatar (si llega uno nuevo)
+        $nuevoAvatar = procesarUploadAvatar($_FILES['avatar'] ?? null);
+        if ($nuevoAvatar === null) $nuevoAvatar = null; // no cambiado
+        // Actualizar BD
+        try {
+            actualizarUsuarioBD($id, $nombre, $email, $rol, $fecha, $nuevoAvatar);
+            // Actualizar clave opcional (si se rellena)
+            if (!empty($_POST['clave'])) {
+                actualizarClaveBD($id, $_POST['clave']);
+            }
+            header('Location: user_index.php');
+            exit;
+        } catch (PDOException $e) {
+            $error = 'Error al guardar: ' . $e->getMessage();
+        }
     }
 }
 
-echo renderHeader('Editar usuario');
+renderHeader('Editar usuario');
 ?>
-<h1>Editar usuario</h1>
+<h1>Editar usuario #<?= htmlspecialchars($user['id']) ?></h1>
+
 <?php if ($error): ?>
-    <div class="alert alert-danger"><?= htmlspecialchars($error) ?></div>
+<div class="alert alert-danger"><?= htmlspecialchars($error) ?></div>
 <?php endif; ?>
-<form method="POST" enctype="multipart/form-data">
+
+<form method="post" enctype="multipart/form-data" class="w-75">
     <div class="mb-3">
         <label class="form-label">Nombre</label>
-        <input type="text" name="nombre" value="<?= htmlspecialchars($user['nombre']) ?>" class="form-control">
+        <input name="nombre" class="form-control" value="<?= htmlspecialchars($user['nombre']) ?>" required>
     </div>
     <div class="mb-3">
         <label class="form-label">Email</label>
-        <input type="email" name="email" value="<?= htmlspecialchars($user['email']) ?>" class="form-control">
+        <input type="email" name="email" class="form-control" value="<?= htmlspecialchars($user['email']) ?>" required>
     </div>
     <div class="mb-3">
         <label class="form-label">Rol</label>
-        <input type="text" name="rol" value="<?= htmlspecialchars($user['rol']) ?>" class="form-control">
+        <select name="rol" class="form-select" required>
+            <option value="">Seleccionar...</option>
+            <option value="administrador" <?= $user['rol']==='administrador' ? 'selected':'' ?>>administrador</option>
+            <option value="editor" <?= $user['rol']==='editor' ? 'selected':'' ?>>editor</option>
+            <option value="visitante" <?= $user['rol']==='visitante' ? 'selected':'' ?>>visitante</option>
+        </select>
     </div>
     <div class="mb-3">
         <label class="form-label">Fecha de alta</label>
-        <input type="date" name="fecha_alta" value="<?= htmlspecialchars($user['fecha_alta']) ?>" class="form-control">
+        <input type="date" name="fecha_alta" value="<?= htmlspecialchars($user['fecha_alta']) ?>" class="form-control" required>
     </div>
+
     <div class="mb-3">
         <label class="form-label">Cambiar avatar (opcional)</label>
         <input type="file" name="avatar" class="form-control">
-        <img src="../uploads/<?= htmlspecialchars($user['avatar']) ?>" width="100" class="mt-2 rounded">
+        <div class="mt-2">
+            <img src="<?= avatarUrl($user['avatar']) ?>" width="120" class="rounded">
+        </div>
     </div>
-    <button class="btn btn-primary">Guardar cambios</button>
+
+    <div class="mb-3">
+        <label class="form-label">Cambiar contraseña (opcional)</label>
+        <input type="password" name="clave" class="form-control">
+    </div>
+
+    <button class="btn btn-primary">Guardar</button>
     <a href="user_index.php" class="btn btn-secondary">Cancelar</a>
 </form>
-<?= renderFooter(); ?>
+
+<?php renderFooter(); ?>

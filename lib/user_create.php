@@ -1,53 +1,69 @@
 <?php
-include_once(__DIR__ . '/funciones.php');
-
+require_once __DIR__ . '/funciones.php';
 $error = '';
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $nombre = trim($_POST['nombre']);
-    $email = trim($_POST['email']);
-    $rol = trim($_POST['rol']);
-    $avatar = $_FILES['avatar'] ?? null;
+$old = ['nombre'=>'','email'=>'','rol'=>''];
 
-    if ($nombre === '' || $email === '' || $rol === '') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $old['nombre'] = trim($_POST['nombre'] ?? '');
+    $old['email']  = trim($_POST['email'] ?? '');
+    $old['rol']    = trim($_POST['rol'] ?? '');
+    $clave = trim($_POST['clave'] ?? '');
+
+    if ($old['nombre'] === '' || $old['email'] === '' || $old['rol'] === '' || $clave === '') {
         $error = 'Todos los campos son obligatorios.';
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $error = 'El email no tiene un formato válido.';
+    } elseif (!filter_var($old['email'], FILTER_VALIDATE_EMAIL)) {
+        $error = 'Email con formato inválido.';
     } else {
-        crearUsuario($nombre, $email, $rol, $avatar);
-        header('Location: user_index.php');
-        exit;
+
+        $avatarFilename = procesarUploadAvatar($_FILES['avatar'] ?? null);
+        if ($avatarFilename === null) $avatarFilename = 'default.png';
+
+        try {
+            crearUsuarioBD($old['nombre'], $old['email'], $old['rol'], $clave, $avatarFilename);
+            header('Location: user_index.php');
+            exit;
+        } catch (PDOException $e) {
+            $error = 'Error al crear usuario: ' . $e->getMessage();
+        }
     }
 }
 
-echo renderHeader('Crear usuario');
+renderHeader('Crear usuario');
 ?>
-<h1>Crear nuevo usuario</h1>
+<h1>Crear usuario</h1>
+
 <?php if ($error): ?>
-    <div class="alert alert-danger"><?= htmlspecialchars($error) ?></div>
+<div class="alert alert-danger"><?= htmlspecialchars($error) ?></div>
 <?php endif; ?>
-<form method="POST" enctype="multipart/form-data">
+
+<form method="post" enctype="multipart/form-data" class="w-75">
     <div class="mb-3">
         <label class="form-label">Nombre</label>
-        <input type="text" name="nombre" class="form-control">
+        <input name="nombre" class="form-control" value="<?= htmlspecialchars($old['nombre']) ?>" required>
     </div>
     <div class="mb-3">
         <label class="form-label">Email</label>
-        <input type="email" name="email" class="form-control">
+        <input type="email" name="email" class="form-control" value="<?= htmlspecialchars($old['email']) ?>" required>
     </div>
     <div class="mb-3">
         <label class="form-label">Rol</label>
-        <select name="rol" class="form-select">
+        <select name="rol" class="form-select" required>
             <option value="">Seleccionar...</option>
-            <option>administrador</option>
-            <option>editor</option>
-            <option>visitante</option>
+            <option value="administrador" <?= $old['rol']==='administrador' ? 'selected':'' ?>>administrador</option>
+            <option value="editor" <?= $old['rol']==='editor' ? 'selected':'' ?>>editor</option>
+            <option value="visitante" <?= $old['rol']==='visitante' ? 'selected':'' ?>>visitante</option>
         </select>
     </div>
     <div class="mb-3">
-        <label class="form-label">Avatar</label>
+        <label class="form-label">Contraseña</label>
+        <input type="password" name="clave" class="form-control" required>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Avatar (opcional)</label>
         <input type="file" name="avatar" class="form-control">
     </div>
-    <button class="btn btn-primary">Guardar</button>
+    <button class="btn btn-primary">Crear</button>
     <a href="user_index.php" class="btn btn-secondary">Volver</a>
 </form>
-<?= renderFooter(); ?>
+
+<?php renderFooter(); ?>

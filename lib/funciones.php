@@ -1,127 +1,90 @@
 <?php
-//inicializacion
-define('USER_CSV', __DIR__ . '/../data/users.csv');
+
+require_once __DIR__ . '/db.php';
+
 define('UPLOAD_DIR', __DIR__ . '/../uploads/');
+if (!is_dir(UPLOAD_DIR)) mkdir(UPLOAD_DIR, 0777, true);
 
-//logica negocio
-function leerUsuarios() {
-    $users = [];
-    if (!file_exists(USER_CSV)) return $users;
-
-    if (($handle = fopen(USER_CSV, 'r')) !== false) {
-        $headers = fgetcsv($handle);
-        while (($data = fgetcsv($handle)) !== false) {
-            $users[] = array_combine($headers, $data);
-        }
-        fclose($handle);
-    }
-    return $users;
+function obtenerTodosUsuarios() {
+    global $pdo;
+    $stmt = $pdo->query("SELECT id,nombre,email,rol,fecha_alta,avatar FROM usuarios ORDER BY id ASC");
+    return $stmt->fetchAll();
 }
 
-function guardarUsuarios($users) {
-    $handle = fopen(USER_CSV, 'w');
-    fputcsv($handle, ['id','nombre','email','rol','fecha_alta','avatar']);
-    foreach ($users as $user) {
-        fputcsv($handle, [
-            $user['id'],
-            $user['nombre'],
-            $user['email'],
-            $user['rol'],
-            $user['fecha_alta'],
-            $user['avatar']
-        ]);
-    }
-    fclose($handle);
+function obtenerUsuario($id) {
+    global $pdo;
+    $stmt = $pdo->prepare("SELECT id,nombre,email,rol,fecha_alta,avatar FROM usuarios WHERE id = ?");
+    $stmt->execute([(int)$id]);
+    return $stmt->fetch() ?: null;
 }
 
-function obtenerUsuarioPorId($id) {
-    foreach (leerUsuarios() as $user) {
-        if ($user['id'] == $id) return $user;
+function crearUsuarioBD($nombre, $email, $rol, $clavePlain, $avatarFilename = 'default.png') {
+    global $pdo;
+    $hash = password_hash($clavePlain, PASSWORD_DEFAULT);
+    $stmt = $pdo->prepare("INSERT INTO usuarios (nombre,email,rol,clave,fecha_alta,avatar) VALUES (?,?,?,?,?,?)");
+    $stmt->execute([$nombre, $email, $rol, $hash, date('Y-m-d'), $avatarFilename]);
+    return $pdo->lastInsertId();
+}
+
+function actualizarUsuarioBD($id, $nombre, $email, $rol, $fecha_alta, $nuevoAvatar = null) {
+    global $pdo;
+    if ($nuevoAvatar !== null) {
+        $stmt = $pdo->prepare("UPDATE usuarios SET nombre=?, email=?, rol=?, fecha_alta=?, avatar=? WHERE id=?");
+        return $stmt->execute([$nombre, $email, $rol, $fecha_alta, $nuevoAvatar, $id]);
+    } else {
+        $stmt = $pdo->prepare("UPDATE usuarios SET nombre=?, email=?, rol=?, fecha_alta=? WHERE id=?");
+        return $stmt->execute([$nombre, $email, $rol, $fecha_alta, $id]);
+    }
+}
+
+function actualizarClaveBD($id, $clavePlain) {
+    global $pdo;
+    $hash = password_hash($clavePlain, PASSWORD_DEFAULT);
+    $stmt = $pdo->prepare("UPDATE usuarios SET clave=? WHERE id=?");
+    return $stmt->execute([$hash, $id]);
+}
+
+function eliminarUsuarioBD($id) {
+    global $pdo;
+    $stmt = $pdo->prepare("DELETE FROM usuarios WHERE id = ?");
+    return $stmt->execute([(int)$id]);
+}
+
+function procesarUploadAvatar($file) {
+
+    if (!isset($file) || $file['error'] !== UPLOAD_ERR_OK) return null;
+
+    $allowed = ['image/jpeg','image/png','image/gif','image/webp'];
+    if (!in_array($file['type'], $allowed)) return null;
+
+    if ($file['size'] > 2 * 1024 * 1024) return null;
+
+    $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
+    $safe = uniqid('avatar_') . '.' . strtolower($ext);
+    $dest = UPLOAD_DIR . $safe;
+
+    if (move_uploaded_file($file['tmp_name'], $dest)) {
+        return $safe;
     }
     return null;
 }
-
-function crearUsuario($nombre, $email, $rol, $avatarFile) {
-    $users = leerUsuarios();
-    $nextId = empty($users) ? 1 : max(array_column($users, 'id')) + 1;
-    $fecha_alta = date('Y-m-d');
-    $avatar = subirAvatar($avatarFile);
-
-    $users[] = [
-        'id' => $nextId,
-        'nombre' => $nombre,
-        'email' => $email,
-        'rol' => $rol,
-        'fecha_alta' => $fecha_alta,
-        'avatar' => $avatar
-    ];
-
-    guardarUsuarios($users);
-}
-
-function actualizarUsuario($id, $nombre, $email, $rol, $fecha_alta, $avatarFile = null) {
-    $users = leerUsuarios();
-    foreach ($users as &$user) {
-        if ($user['id'] == $id) {
-            $user['nombre'] = $nombre;
-            $user['email'] = $email;
-            $user['rol'] = $rol;
-            $user['fecha_alta'] = $fecha_alta;
-
-            if ($avatarFile && $avatarFile['size'] > 0) {
-                $user['avatar'] = subirAvatar($avatarFile);
-            }
-            break;
-        }
-    }
-    guardarUsuarios($users);
-}
-
-function eliminarUsuario($id) {
-    $users = array_filter(leerUsuarios(), fn($u) => $u['id'] != $id);
-    guardarUsuarios($users);
-}
-
-function subirAvatar($file) {
-    if (!isset($file) || $file['error'] !== UPLOAD_ERR_OK) return 'default.png';
-    if (!is_dir(UPLOAD_DIR)) mkdir(UPLOAD_DIR, 0777, true);
-
-    $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
-    $nombreArchivo = 'avatar_' . uniqid() . '.' . $ext;
-    $rutaDestino = UPLOAD_DIR . $nombreArchivo;
-
-    move_uploaded_file($file['tmp_name'], $rutaDestino);
-    return $nombreArchivo;
-}
-
-//logica de presentacion
-function renderHeader($titulo) {
-    return <<<HTML
-<!DOCTYPE html>
-<html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <title>$titulo</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body class="container py-4">
-HTML;
+function renderHeader($title = 'Usuarios') {
+    echo '<!doctype html><html lang="es"><head><meta charset="utf-8">';
+    echo "<title>" . htmlspecialchars($title) . "</title>";
+    echo '<meta name="viewport" content="width=device-width,initial-scale=1">';
+    echo '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">';
+    echo '</head><body class="container py-4">';
 }
 
 function renderFooter() {
-    return "</body></html>";
+    echo '</body></html>';
 }
 
-function renderUserCard($user) {
-    $avatarPath = "../uploads/" . htmlspecialchars($user['avatar']);
-    return <<<HTML
-<div class="card mb-3" style="width: 18rem;">
-  <img src="$avatarPath" class="card-img-top" alt="Avatar de {$user['nombre']}">
-  <div class="card-body">
-    <h5 class="card-title">{$user['nombre']}</h5>
-    <p class="card-text">{$user['email']}<br><strong>{$user['rol']}</strong></p>
-  </div>
-</div>
-HTML;
+function avatarUrl($filename) {
+    if (!$filename) return '../uploads/default.png';
+    $path = __DIR__ . '/../uploads/' . $filename;
+    if (file_exists($path)) return '../uploads/' . $filename;
+    return '../uploads/default.png';
 }
+
 ?>
